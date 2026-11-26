@@ -16,7 +16,7 @@ export const PrintArea = forwardRef<HTMLDivElement, React.ComponentProps<typeof 
 /** Prints one document on its own: a clean copy of the page is put in an isolated sheet and everything else is
     removed from the layout while printing, so the browser never adds blank pages for the hidden app behind it. */
 const PAGE_H: Record<string, string> = { A5: '209.4mm', A4: '296.4mm' }
-export async function printOnly(kind: 'rx' | 'receipt', size: string) {
+export async function printOnly(kind: 'rx' | 'receipt' | 'slip', size: string) {
   const src = document.querySelector<HTMLElement>(`.print-root.${kind}-print`)
   if (!src) return window.print()
   const sheet = document.createElement('div')

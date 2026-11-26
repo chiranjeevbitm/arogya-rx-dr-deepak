@@ -14,6 +14,7 @@ const Patients = lazy(() => import('./pages/Patients'))
 const RxView = lazy(() => import('./pages/RxView'))
 const Appointments = lazy(() => import('./pages/Appointments'))
 const Labs = lazy(() => import('./pages/Labs'))
+const Slip = lazy(() => import('./pages/Slip'))
 import { BILLING_ENABLED } from './lib/features'
 const Billing = lazy(() => import('./pages/Billing'))
 const Settings = lazy(() => import('./pages/Settings'))
@@ -31,6 +32,7 @@ export default function App() {
         <Route path="/" element={<Navigate to="/opd" replace />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/opd" element={<OpdOrDashboard />} />
+        <Route path="/opd/slip/:visitId" element={<Slip />} />
         <Route path="/opd/:rxId" element={<Opd />} />
         <Route path="/consult/:rxId" element={<RedirectConsult />} />
         <Route path="/intake" element={<Navigate to="/schedule" replace />} />

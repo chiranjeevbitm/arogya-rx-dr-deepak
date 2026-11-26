@@ -5,11 +5,11 @@ import { Field, TagInput } from './ui'
 import Icon from './Icon'
 import { IntakeDialog, type IntakeFields } from './AiDialogs'
 
-export type Patient = { id: string; uhid: string; name: string; sex: string | null; age_years: number | null; phone: string | null; address: string | null; allergies: string[]; conditions: string[]; last_visit?: string | null }
+export type Patient = { last_rx_date?: string | null; id: string; uhid: string; name: string; sex: string | null; age_years: number | null; phone: string | null; address: string | null; allergies: string[]; conditions: string[]; last_visit?: string | null }
 export type NewPatient = { name: string; sex: 'M' | 'F' | 'O' | null; age_years: number | null; phone: string; address: string; allergies: string[] }
 
 /** Search existing patients by name, mobile or OP number; or fill a new-patient form. */
-export function PatientPicker({ onPick, onNew, initial }: { onPick: (p: Patient) => void; onNew: (p: NewPatient) => void; initial?: string }) {
+export function PatientPicker({ onPick, onNew, initial, onContinue, startNew }: { onPick: (p: Patient) => void; onNew: (p: NewPatient) => void; initial?: string; onContinue?: (p: NewPatient) => void; startNew?: number }) {
   const [q, setQ] = useState(initial || ''), [list, setList] = useState<Patient[]>([]), [mode, setMode] = useState<'search' | 'new'>('search')
   const [np, setNp] = useState<NewPatient>({ name: '', sex: null, age_years: null, phone: '', address: '', allergies: [] })
   const [intake, setIntake] = useState<'voice' | 'photo' | null>(null)
@@ -23,6 +23,7 @@ export function PatientPicker({ onPick, onNew, initial }: { onPick: (p: Patient)
     return () => { clearTimeout(t); ac.abort() }
   }, [q, mode])
   useEffect(() => { onNew(np) }, [np]) // eslint-disable-line
+  useEffect(() => { if (startNew) setMode('new') }, [startNew])   // F2 on the reception desk
   if (mode === 'new') return <div className="stack">
     {quick}{dialog}
     <div className="grid2">
@@ -35,12 +36,15 @@ export function PatientPicker({ onPick, onNew, initial }: { onPick: (p: Patient)
     </div>
     <Field label="Address / village"><input className="inp" value={np.address} onChange={e => setNp({ ...np, address: e.target.value })} /></Field>
     <div className="field"><span>Allergies</span><TagInput value={np.allergies} onChange={a => setNp({ ...np, allergies: a })} placeholder="Type and press Enter" suggestions={['Sulfa', 'Penicillin', 'NSAIDs', 'None known']} /></div>
-    <button type="button" className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setMode('search')}>Search existing patients instead</button>
+    <div className="row wrap">
+      {onContinue && <button type="button" className="btn primary" disabled={np.name.trim().length < 2} onClick={() => onContinue(np)}>Next: complaint and token</button>}
+      <button type="button" className="btn ghost sm" onClick={() => setMode('search')}>Search existing patients instead</button>
+    </div>
   </div>
   return <div className="stack">
     <div className="row">
       <input className="inp grow" placeholder="Name, mobile number or OP number" value={q} onChange={e => setQ(e.target.value)} autoFocus />
-      <button type="button" className="btn primary" onClick={() => { setNp({ ...np, name: /\d/.test(q) ? '' : q, phone: /^\d+$/.test(q.replace(/\s/g, '')) ? q : '' }); setMode('new') }}>New patient</button>
+      <button type="button" className="btn primary" aria-keyshortcuts="F2" title="Shortcut: F2" onClick={() => { setNp({ ...np, name: /\d/.test(q) ? '' : q, phone: /^\d+$/.test(q.replace(/\s/g, '')) ? q : '' }); setMode('new') }}>New patient</button>
     </div>
     <div className="row wrap small muted" style={{ gap: 8 }}><span>Or add a new patient by</span><button type="button" className="btn sm" onClick={() => setIntake('voice')}><Icon n="mic" />speaking</button><button type="button" className="btn sm" onClick={() => setIntake('photo')}><Icon n="cam" />scanning or uploading a slip</button></div>
     {dialog}

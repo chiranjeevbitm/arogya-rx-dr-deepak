@@ -7,14 +7,15 @@ import { parchiValidity, PARCHI_VALID_DAYS } from '../../shared/rx'
 import { useAsync, useLive, useToast } from '../components/ui'
 import Icon from '../components/Icon'
 import ConsultPane from './Consult'
-import Today, { AddToQueue } from './Today'
+import OpdDesk from './OpdDesk'
+import { AddToQueue } from './Today'
 
-type Visit = { id: string; token: number; status: string; name: string; sex: string | null; age_years: number | null; complaint: string | null; allergies: string[]; rx_id: string | null; rx_status: string | null; last_rx_date: string | null; started_at: string | null; finished_at: string | null; patient_id: string }
+type Visit = { id: string; token: number; status: string; visit_type?: string; name: string; sex: string | null; age_years: number | null; complaint: string | null; allergies: string[]; rx_id: string | null; rx_status: string | null; last_rx_date: string | null; started_at: string | null; finished_at: string | null; patient_id: string }
 const fmtT = (s: number) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0')
 
 export default function Opd() {
   const me = useMe()
-  return me.user.role !== 'reception' ? <DoctorOpd /> : <Today />
+  return me.user.role !== 'reception' ? <DoctorOpd /> : <OpdDesk />
 }
 
 function DoctorOpd() {
@@ -36,7 +37,7 @@ function DoctorOpd() {
     onKeyDown={e => { if (e.key === 'ArrowLeft') setW(sideW + 40); if (e.key === 'ArrowRight') setW(sideW - 40) }} />
   const wide = Math.round((box.current?.clientWidth || 1400) * 0.58)
   const view = sideW <= 330 ? 'form' : sideW >= wide - 40 ? 'parchi' : 'split'
-  const list = (q.data || []).filter(v => v.status !== 'cancelled').sort((a, b) => a.token - b.token)
+  const list = (q.data || []).filter(v => v.status !== 'cancelled').sort((a, b) => Number(b.visit_type === 'emergency' && b.status === 'waiting') - Number(a.visit_type === 'emergency' && a.status === 'waiting') || a.token - b.token)
   /** Show the token as "with doctor" at once; the server confirms a moment later and the next refresh replaces this. */
   const markWith = (id: string) => q.data && q.setData(q.data.map(x => x.id === id && x.status === 'waiting' ? { ...x, status: 'with_doctor' } : x))
   const open = async (v: Visit) => {
@@ -70,7 +71,7 @@ function DoctorOpd() {
           const t = v.started_at && v.finished_at ? (new Date(v.finished_at).getTime() - new Date(v.started_at).getTime()) / 1000 : null
           return <button key={v.id} className={'q-item' + (on ? ' on' : '') + (v.status === 'done' ? ' done' : '')} onClick={() => v.status === 'done' && v.rx_id ? nav(`/opd/${v.rx_id}`) : open(v)}>
             <span className="q-tok">{v.token}</span>
-            <span style={{ minWidth: 0 }}><span className="q-name">{v.name} {v.allergies?.length > 0 && <span className="tag red" style={{ fontSize: 10 }}>ALLERGY</span>}{v.status !== 'done' && parchiValidity(v.last_rx_date, istToday()) && <span className="tag valid" style={{ fontSize: 10, marginLeft: 4 }} title={`Last parchi still valid until ${parchiValidity(v.last_rx_date, istToday())!.till}`}>PARCHI VALID</span>}</span>
+            <span style={{ minWidth: 0 }}><span className="q-name">{v.name} {v.visit_type === 'emergency' && v.status !== 'done' && <span className="tag red" style={{ fontSize: 10, marginRight: 4 }}>EMERGENCY</span>}{v.allergies?.length > 0 && <span className="tag red" style={{ fontSize: 10 }}>ALLERGY</span>}{v.status !== 'done' && parchiValidity(v.last_rx_date, istToday()) && <span className="tag valid" style={{ fontSize: 10, marginLeft: 4 }} title={`Last parchi still valid until ${parchiValidity(v.last_rx_date, istToday())!.till}`}>PARCHI VALID</span>}</span>
               <span className="q-sub">{v.status === 'done' ? `Done${t ? ' · ' + fmtT(t) : ''}` : v.status === 'with_doctor' ? 'With doctor' : `${v.age_years ?? ''}${v.sex || ''}${v.complaint ? ' · ' + v.complaint : ''}`}</span></span>
           </button>
         })}

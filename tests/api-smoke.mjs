@@ -220,5 +220,20 @@ r = await call('GET', '/api/clinic/audit', null, 'doctor'); ok(r.j.some(a => a.a
   r = await call('GET', `/api/patients/${pid}`, null, 'doctor'); ok(r.j.prescriptions.some(x => x.id === a), 'a reopened prescription is always listed', r.j.prescriptions)
 }
 
+// OPD desk: emergency tokens are called first, the slip endpoint returns the visit with its patient
+{
+  const mk = async (name, phone, visit_type) => call('POST', '/api/visits', { patient: { name, sex: 'M', age_years: 30, phone }, complaint: 'Slip test', ...(visit_type ? { visit_type } : {}) }, 'reception')
+  const a = await mk('Regular Walkin', '9934000091'), e = await mk('Emergency Walkin', '9934000092', 'emergency')
+  ok(a.status === 200 && e.status === 200 && e.j.visit_type === 'emergency' && e.j.token > a.j.token, 'reception can give an emergency token', [a.j, e.j])
+  r = await call('GET', '/api/visits', null, 'reception')
+  const waitingIds = r.j.filter(v => v.status === 'waiting').map(v => v.id)
+  ok(waitingIds[0] === e.j.id && waitingIds.includes(a.j.id), 'emergency is listed first among the waiting tokens', waitingIds)
+  r = await call('GET', `/api/visits/${e.j.id}`, null, 'reception')
+  ok(r.status === 200 && r.j.name === 'Emergency Walkin' && /^AC-/.test(r.j.uhid) && r.j.token === e.j.token, 'slip endpoint returns the visit with the patient', r.j)
+  r = await call('GET', '/api/visits/00000000-0000-4000-8000-000000000000', null, 'reception'); ok(r.status === 404, 'unknown visit is a 404', r)
+  r = await call('POST', '/api/visits/next?start=1', {}, 'doctor'); ok(r.status === 200 && r.j.visit_id === e.j.id, 'call next picks the emergency before earlier tokens', [r.j, e.j.id])
+  r = await call('GET', '/api/patients?q=Regular Walkin', null, 'reception'); ok(r.j[0] && 'last_rx_date' in r.j[0], 'patient search carries the last parchi date (for the validity badge)', r.j[0])
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED')
 process.exit(fails ? 1 : 0)

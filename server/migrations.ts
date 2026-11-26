@@ -403,4 +403,13 @@ create index if not exists patients_archived_idx on arx.patients (clinic_id, arc
 create index if not exists rx_drafts_idx on arx.prescriptions (clinic_id, updated_at) where status = 'draft';
 `,
   },
+  {
+    version: 10,
+    name: 'emergency_visits',
+    // Reception can mark a token as an emergency; it is called before the other waiting tokens.
+    sql: /* sql */ `
+alter table arx.visits drop constraint if exists visits_visit_type_check;
+alter table arx.visits add constraint visits_visit_type_check check (visit_type in ('new','follow_up','review','emergency'));
+`,
+  },
 ]

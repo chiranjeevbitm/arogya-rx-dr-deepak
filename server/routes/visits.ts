@@ -26,7 +26,19 @@ r.get('/', async c => {
     left join lateral (select rx_date from arx.prescriptions where patient_id = v.patient_id and status = 'final' and visit_id is distinct from v.id order by rx_date desc limit 1) lr on true
     left join lateral (select id, paid, mode from arx.bills where visit_id = v.id and status <> 'void' order by created_at desc limit 1) b on true
     where v.clinic_id = ${me(c).clinic_id} and v.visit_date = ${d} and p.archived_at is null
-    order by case v.status when 'with_doctor' then 0 when 'waiting' then 1 when 'done' then 2 else 3 end, v.token`)
+    order by case v.status when 'with_doctor' then 0 when 'waiting' then 1 when 'done' then 2 else 3 end,
+      case when v.status = 'waiting' and v.visit_type = 'emergency' then 0 else 1 end, v.token`)
+})
+
+/** One visit with its patient, for the OPD slip. */
+r.get('/:id', async c => {
+  const [v] = await sql()`select v.*, p.name, p.uhid, p.sex, p.age_years, p.phone, p.address, p.allergies,
+      lr.rx_date as last_rx_date
+    from arx.visits v join arx.patients p on p.id = v.patient_id
+    left join lateral (select rx_date from arx.prescriptions where patient_id = v.patient_id and status = 'final' and visit_id is distinct from v.id order by rx_date desc limit 1) lr on true
+    where v.id = ${P(c, 'id')} and v.clinic_id = ${me(c).clinic_id}`
+  if (!v) throw new HttpError(404, 'Visit not found.')
+  return c.json(v)
 })
 
 export async function addVisit(tx: any, cid: string, userId: string, o: { patient_id: string; complaint?: string | null; vitals?: object; source?: string; appointment_id?: string | null; visit_type?: string | null }) {
@@ -51,7 +63,7 @@ r.post('/', async c => {
   const b = await body(c, z.object({
     patient_id: z.string().uuid().optional(), patient: PatientIn.optional(),
     complaint: z.string().max(500).nullable().optional(), vitals: VitalsIn.optional(),
-    visit_type: z.enum(['new', 'follow_up', 'review']).nullable().optional(),
+    visit_type: z.enum(['new', 'follow_up', 'review', 'emergency']).nullable().optional(),
   }))
   if (!b.patient_id && !b.patient) throw new HttpError(400, 'Choose or register a patient.')
   const u = me(c)
@@ -68,7 +80,7 @@ r.post('/', async c => {
 })
 
 r.patch('/:id', async c => {
-  const b = await body(c, z.object({ status: z.enum(['waiting', 'with_doctor', 'done', 'cancelled']).optional(), complaint: z.string().max(500).nullable().optional(), vitals: VitalsIn.optional(), visit_type: z.enum(['new', 'follow_up', 'review']).optional() }))
+  const b = await body(c, z.object({ status: z.enum(['waiting', 'with_doctor', 'done', 'cancelled']).optional(), complaint: z.string().max(500).nullable().optional(), vitals: VitalsIn.optional(), visit_type: z.enum(['new', 'follow_up', 'review', 'emergency']).optional() }))
   const [v] = await sql()`update arx.visits set
       status = coalesce(${b.status ?? null}, status), complaint = ${b.complaint === undefined ? sql()`complaint` : b.complaint},
       vitals = case when ${b.vitals ? sql().json(b.vitals as any) : null}::jsonb is null then vitals else vitals || ${b.vitals ? sql().json(b.vitals as any) : null}::jsonb end,
@@ -111,7 +123,7 @@ r.post('/:id/start', requireAuth('doctor', 'admin'), async c => {
 r.post('/next', requireAuth('doctor', 'admin'), async c => {
   const u = me(c), start = c.req.query('start') === '1'
   const out = await sql().begin(async tx => {
-    const [v] = await tx`select * from arx.visits where clinic_id = ${u.clinic_id} and visit_date = ${istToday()} and status = 'waiting' order by token limit 1 for update skip locked`
+    const [v] = await tx`select * from arx.visits where clinic_id = ${u.clinic_id} and visit_date = ${istToday()} and status = 'waiting' order by (visit_type = 'emergency') desc, token limit 1 for update skip locked`
     if (!v) throw new HttpError(404, 'No one is waiting.')
     return { visit_id: v.id as string, ...(start ? { rx_id: await startVisit(tx, u.clinic_id, u.id, v) } : {}) }
   })

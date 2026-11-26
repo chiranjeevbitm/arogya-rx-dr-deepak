@@ -21,7 +21,7 @@ function order(textOnly: boolean): Provider[] {
 }
 /** Names shown in Settings, e.g. "Groq (free) + OpenAI gpt-5-nano". */
 export function aiProviders() {
-  return [groqKey() ? `Groq (free) ${groqModel()}` : '', openaiKey() ? `OpenAI ${aiModel()}` : ''].filter(Boolean).join(' + ') || 'none'
+  return [sarvamKey() ? 'Sarvam saaras (speech)' : '', groqKey() ? `Groq (free) ${groqModel()}` : '', openaiKey() ? `OpenAI ${aiModel()}` : ''].filter(Boolean).join(' + ') || 'none'
 }
 
 /** One plain-words reason from a provider's error reply. */
@@ -106,20 +106,22 @@ async function groqJson(o: Parameters<typeof aiJson>[0], ms: number, onUsage: (u
 /** Speech to text for browsers whose live speech does not work (Brave, Firefox, some phones, no network to the speech service).
     Groq Whisper first (free), then OpenAI. lang: 'hi' (Hinglish/Hindi) or 'en'. */
 /** Sarvam saaras:v3 (one flat price, built for Hindi/Hinglish). Its sync API takes clips up to 30 s only. */
-async function sarvamTranscribe(audio: Buffer, mime: string): Promise<string> {
+const sarvamKey = () => process.env.SARVAM_API_KEY || ''
+const sarvamUrl = () => (process.env.SARVAM_BASE_URL || 'https://api.sarvam.ai').replace(/\/$/, '') + '/speech-to-text'
+async function sarvamTranscribe(audio: Buffer, mime: string, ms = 25000): Promise<string> {
   const ext = mime.includes('webm') ? 'webm' : mime.includes('mp4') ? 'mp4' : mime.includes('ogg') ? 'ogg' : mime.includes('wav') ? 'wav' : 'webm'
   const fd = new FormData()
   fd.append('file', new Blob([new Uint8Array(audio)], { type: mime }), 'consult.' + ext)
   fd.append('model', process.env.SARVAM_MODEL || 'saaras:v3'); fd.append('mode', 'codemix')
-  const r = await fetch('https://api.sarvam.ai/speech-to-text', { method: 'POST', headers: { 'api-subscription-key': process.env.SARVAM_API_KEY || '' }, body: fd, signal: AbortSignal.timeout(25000) })
+  const r = await fetch(sarvamUrl(), { method: 'POST', headers: { 'api-subscription-key': sarvamKey() }, body: fd, signal: AbortSignal.timeout(ms) })
   const b: any = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(`Sarvam: ${b?.error?.message || b?.message || r.status}`)
+  if (!r.ok) throw new Error(r.status === 403 || r.status === 401 ? 'Sarvam key is wrong or was revoked' : r.status === 429 ? 'Sarvam limit reached for now' : `Sarvam: ${b?.error?.message || b?.message || r.status}`)
   return String(b.transcript || '').trim()
 }
 
 export async function transcribe(audio: Buffer, mime: string, lang: 'hi' | 'en' = 'hi', seconds?: number): Promise<string> {
   // Sarvam first for clips of 30 s or less; longer clips (or a Sarvam failure) use the providers below
-  if (process.env.SARVAM_API_KEY && seconds != null && seconds <= 29) {
+  if (sarvamKey() && seconds != null && seconds <= 29) {
     try { return await sarvamTranscribe(audio, mime) } catch (e: any) { console.warn('[stt] sarvam failed, falling back:', e?.message) }
   }
   const list: Provider[] = (process.env.AI_PROVIDER === 'openai' ? ['openai', 'groq'] : ['groq', 'openai']).filter(p => (p === 'groq' ? groqKey() : openaiKey())) as Provider[]
@@ -149,6 +151,14 @@ export async function transcribe(audio: Buffer, mime: string, lang: 'hi' | 'en' 
 /** Settings → AI → Check: a tiny real call to each provider, so a missing credit or wrong key shows up before the clinic needs it. */
 export async function aiCheck() {
   const out: { provider: string; ok: boolean; ms: number; note: string }[] = []
+  if (sarvamKey()) {   // one second of silence: proves the key, the endpoint and the audio format without needing a microphone
+    const t0 = Date.now(), n = 16000, wav = Buffer.alloc(44 + n * 2)
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22)
+    wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(n * 2, 40)
+    const name = `Sarvam ${process.env.SARVAM_MODEL || 'saaras:v3'} (speech to text)`
+    try { await sarvamTranscribe(wav, 'audio/wav', 15000); out.push({ provider: name, ok: true, ms: Date.now() - t0, note: 'working' }) }
+    catch (e: any) { out.push({ provider: name, ok: false, ms: Date.now() - t0, note: e?.name === 'TimeoutError' ? 'took too long' : String(e?.message || e) }) }
+  }
   const tiny = { kind: 'check', clinicId: '', userId: '', system: 'Reply with {"ok": true}.', parts: [{ type: 'input_text' as const, text: 'ping' }], schemaName: 'ping', schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false }, effort: 'minimal' as const, maxTokens: 300 }
   for (const p of (['groq', 'openai'] as Provider[]).filter(p => (p === 'groq' ? groqKey() : openaiKey()))) {
     const t0 = Date.now()

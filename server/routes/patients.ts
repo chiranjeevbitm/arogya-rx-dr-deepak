@@ -66,14 +66,17 @@ r.get('/archived', requireAuth('doctor', 'admin'), async c => {
 r.get('/', async c => {
   const cid = me(c).clinic_id
   const q = (c.req.query('q') || '').trim()
-  if (!q) return c.json(await sql()`select p.*, (select max(visit_date) from arx.visits v where v.patient_id = p.id) as last_visit
+  if (!q) return c.json(await sql()`select p.*, (select max(visit_date) from arx.visits v where v.patient_id = p.id) as last_visit,
+      (select max(rx_date) from arx.prescriptions x where x.patient_id = p.id and x.status = 'final') as last_rx_date
     from arx.patients p where clinic_id = ${cid} and archived_at is null order by updated_at desc limit 30`)
   const digits = q.replace(/\D/g, '')
   if (digits.length >= 4 && digits.length === q.replace(/[\s+-]/g, '').length) {
-    return c.json(await sql()`select p.*, (select max(visit_date) from arx.visits v where v.patient_id = p.id) as last_visit
+    return c.json(await sql()`select p.*, (select max(visit_date) from arx.visits v where v.patient_id = p.id) as last_visit,
+      (select max(rx_date) from arx.prescriptions x where x.patient_id = p.id and x.status = 'final') as last_rx_date
       from arx.patients p where clinic_id = ${cid} and archived_at is null and phone like ${'%' + normPhone(digits).slice(-10) + '%'} order by updated_at desc limit 30`)
   }
-  return c.json(await sql()`select p.*, (select max(visit_date) from arx.visits v where v.patient_id = p.id) as last_visit
+  return c.json(await sql()`select p.*, (select max(visit_date) from arx.visits v where v.patient_id = p.id) as last_visit,
+      (select max(rx_date) from arx.prescriptions x where x.patient_id = p.id and x.status = 'final') as last_rx_date
     from arx.patients p
     where clinic_id = ${cid} and archived_at is null and (lower(name) like ${'%' + q.toLowerCase() + '%'} or uhid ilike ${q + '%'} or lower(name) operator(extensions.%) ${q.toLowerCase()})
     order by (lower(name) like ${q.toLowerCase() + '%'}) desc, extensions.similarity(lower(name), ${q.toLowerCase()}) desc, updated_at desc limit 30`)
